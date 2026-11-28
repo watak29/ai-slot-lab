@@ -88,3 +88,5 @@ class StorageTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+# Regression suite for SQLite persistence and history behavior.
