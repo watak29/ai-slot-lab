@@ -77,6 +77,24 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(summary["fields"]["diff"]["missing"], 1)
         self.assertEqual(summary["fields"]["diff"]["known"], 0)
 
+
+    def test_batch_import_is_atomic_when_one_record_is_invalid(self):
+        good = self.sample(unit_no=101)
+        bad = self.sample(unit_no=102, games=1.5)
+        with self.assertRaises(ValueError):
+            self.db.save_snapshots([good, bad])
+        self.assertEqual(
+            self.db.query_snapshots("test-store", "test-machine", 101), []
+        )
+
+    def test_batch_import_reports_inserted_and_duplicate_rows(self):
+        record = self.sample()
+        result = self.db.save_snapshots([record, record])
+        self.assertEqual(result, {"inserted": 1, "duplicates": 1})
+        self.assertEqual(
+            len(self.db.query_snapshots("test-store", "test-machine", 101)), 1
+        )
+
     def test_integrity_and_backup(self):
         self.db.save_snapshot(self.sample())
         self.assertEqual(self.db.integrity_check(), ["ok"])
