@@ -19,9 +19,31 @@ st.caption("台データの変化を保存し、台別履歴と店舗傾向を�
 DB_PATH = os.environ.get("AI_SLOT_LAB_DB", "data/ai_slot_lab.sqlite3")
 db = Database(DB_PATH)
 
+# Import bundled, previously reviewed CSV files automatically on app startup.
+# Event-hash deduplication makes this safe across Streamlit reruns/restarts.
+AUTO_IMPORT_DIR = Path(__file__).parent / "data" / "imports"
+auto_import_summary = {"inserted": 0, "duplicates": 0, "files": 0}
+if AUTO_IMPORT_DIR.exists():
+    try:
+        from provider_adapter import read_csv_records
+        for csv_path in sorted(AUTO_IMPORT_DIR.glob("*.csv")):
+            records = list(read_csv_records(csv_path))
+            if records:
+                result = db.save_snapshots(records)
+                auto_import_summary["inserted"] += result["inserted"]
+                auto_import_summary["duplicates"] += result["duplicates"]
+                auto_import_summary["files"] += 1
+    except Exception as exc:
+        st.error(f"同梱CSVの自動取込に失敗しました：{type(exc).__name__}: {exc}")
+if auto_import_summary["files"]:
+    st.caption(
+        f"同梱CSV自動取込：新規 {auto_import_summary['inserted']}件 / "
+        f"重複スキップ {auto_import_summary['duplicates']}件"
+    )
+
 with st.sidebar:
     st.header("分析メニュー")
-    page = st.radio("表示", ["ダッシュボード", "台別履歴", "台ランキング", "店舗傾向", "データ品質", "収集状況", "DBメンテナンス"])
+    page = st.radio("表示", ["ダッシュボード", "CSVデータ取込", "台別履歴", "台ランキング", "店舗傾向", "データ品質", "収集状況", "DBメンテナンス"])
     st.caption("対象データ：許可されたデータ提供元から取得した実データのみ")
     st.caption("自動確認間隔：5分（collector.py を別プロセスで起動）")
 
@@ -34,6 +56,32 @@ else:
     st.info("まだ収集履歴がありません。データ取得元は未接続です。")
 
 stores = db.list_stores()
+if page == "CSVデータ取込":
+    st.subheader("CSVデータを取り込む")
+    st.write("データ提供元から正規の方法で取得したCSVを選択してください。取り込んだ実測値はSQLiteに保存され、台別履歴・ランキングに反映されます。")
+    st.caption("必須列：source, store, machine, unit_no, business_date, observed_at。未取得の数値は空欄のままで保存します。")
+    uploaded = st.file_uploader("台データCSV", type=["csv"], help="UTF-8またはUTF-8 BOM付きCSV")
+    if uploaded is not None:
+        st.caption(f"選択ファイル：{uploaded.name}（{uploaded.size:,} bytes）")
+        if st.button("このCSVをデータベースに取り込む", type="primary"):
+            try:
+                from provider_adapter import read_csv_records
+                with tempfile.NamedTemporaryFile(suffix=".csv", delete=False) as temp_file:
+                    temp_file.write(uploaded.getvalue())
+                    temp_path = Path(temp_file.name)
+                try:
+                    records = list(read_csv_records(temp_path))
+                    if not records:
+                        st.warning("CSVに取り込めるデータ行がありません。")
+                    else:
+                        result = db.save_snapshots(records)
+                        st.success(f"取込完了：新規 {result['inserted']:,}件 / 重複 {result['duplicates']:,}件")
+                        st.info("左側の「ダッシュボード」で店舗・機種を選ぶと、取り込んだ台データを確認できます。")
+                finally:
+                    temp_path.unlink(missing_ok=True)
+            except Exception as exc:
+                st.error(f"取込に失敗しました：{type(exc).__name__}: {exc}")
+
 if page == "DBメンテナンス":
     st.subheader("データベースの保全")
     checks = db.integrity_check()
