@@ -38,6 +38,12 @@ class Database:
 
     def _init_db(self) -> None:
         with self._connect() as conn:
+            current_version = int(conn.execute("PRAGMA user_version").fetchone()[0])
+            if current_version > 1:
+                raise RuntimeError(
+                    f"Database schema {current_version} is newer than this app supports (1). "
+                    "Upgrade the app before opening this database."
+                )
             if self.path != ":memory:":
                 conn.execute("PRAGMA journal_mode = WAL")
             conn.executescript("""
@@ -85,8 +91,9 @@ class Database:
                     owner TEXT NOT NULL,
                     expires_at TEXT NOT NULL
                 );
-                PRAGMA user_version = 1;
             """)
+            if current_version == 0:
+                conn.execute("PRAGMA user_version = 1")
 
     @staticmethod
     def _dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
