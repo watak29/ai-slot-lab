@@ -1,105 +1,227 @@
-import streamlit as st
+from __future__ import annotations
+
+import os
+import tempfile
+from datetime import datetime, timezone, timedelta
+from pathlib import Path
+
 import pandas as pd
+import streamlit as st
+
+from storage import Database
+
+JST = timezone(timedelta(hours=9))
 
 st.set_page_config(page_title="AI SLOT LAB", page_icon="🎰", layout="wide")
-
 st.title("🎰 AI SLOT LAB")
-st.subheader("スーパーコスモプレミアム茨木インター店")
-st.caption("L東京喰種 データ分析システム")
+st.caption("台データの変化を保存し、台別履歴と店舗傾向を分析する個人用ツール")
 
-st.sidebar.title("分析メニュー")
-menu = st.sidebar.selectbox("メニュー", ["データ分析", "台別ランキング", "店舗傾向"])
-st.sidebar.info("対象機種：L東京喰種")
+DB_PATH = os.environ.get("AI_SLOT_LAB_DB", "data/ai_slot_lab.sqlite3")
+db = Database(DB_PATH)
 
-file = st.file_uploader("スロットデータCSVを読み込む", type=["csv"])
+with st.sidebar:
+    st.header("分析メニュー")
+    page = st.radio("表示", ["ダッシュボード", "台別履歴", "台ランキング", "店舗傾向", "データ品質", "収集状況", "DBメンテナンス"])
+    st.caption("対象データ：許可されたデータ提供元から取得した実データのみ")
+    st.caption("自動確認間隔：5分（collector.py を別プロセスで起動）")
 
-if file is not None:
-    try:
-        df = pd.read_csv(file)
-    except Exception as e:
-        st.error(f"CSVを読み込めませんでした。ファイル形式を確認してください。詳細：{e}")
-        st.stop()
-
-    # CSVの「diff枚」を内部標準名「diff」に変換
-    aliases = {
-        "diff枚": "diff", "差枚": "diff", "差枚数": "diff",
-        "台番号": "unit", "回転数": "games", "総回転数": "games",
-        "日付": "date", "店舗": "store", "店舗名": "store",
-        "機種": "machine", "機種名": "machine", "出玉率": "rate",
-    }
-    df = df.rename(columns={c: aliases[c] for c in df.columns if c in aliases})
-
-    required = ["date", "unit", "games", "diff"]
-    missing = [c for c in required if c not in df.columns]
-    if missing:
-        st.error("不足している列：" + ", ".join(missing))
-        st.write("読み込んだ列名：", list(df.columns))
-        st.info("必要な列：date（日付）、unit（台番号）、games（回転数）、diff枚（差枚数）")
-        st.stop()
-
-    for col in ["unit", "games", "diff"]:
-        df[col] = pd.to_numeric(df[col], errors="coerce")
-    if "rate" in df.columns:
-        df["rate"] = pd.to_numeric(df["rate"], errors="coerce")
-
-    df = df.dropna(subset=["unit", "games", "diff"]).copy()
-    if df.empty:
-        st.warning("分析できるデータがありません。CSVの数値を確認してください。")
-        st.stop()
-
-    df["unit"] = df["unit"].astype(int)
-    df["games"] = df["games"].astype(int)
-    df["diff"] = df["diff"].astype(int)
-
-    st.success(f"CSV読み込み成功：{len(df)}件")
-    if "store" in df.columns and df["store"].notna().any():
-        st.caption(f"店舗：{df['store'].dropna().iloc[0]}")
-    if "machine" in df.columns and df["machine"].notna().any():
-        st.caption(f"機種：{df['machine'].dropna().iloc[0]}")
-
-    if menu == "データ分析":
-        st.header("日別データ分析")
-        c1, c2, c3, c4 = st.columns(4)
-        c1.metric("登録台数", f"{len(df)}台")
-        c2.metric("平均差枚", f"{df['diff'].mean():+.0f}枚")
-        c3.metric("プラス台割合", f"{(df['diff'] > 0).mean() * 100:.1f}%")
-        c4.metric("平均回転数", f"{df['games'].mean():,.0f}G")
-        st.subheader("差枚数ランキング")
-        st.dataframe(df.sort_values("diff", ascending=False), use_container_width=True, hide_index=True)
-        st.bar_chart(df.sort_values("diff", ascending=False).set_index("unit")["diff"])
-
-    elif menu == "台別ランキング":
-        st.header("台別ランキング")
-        ranking = df.groupby("unit").agg(
-            平均回転数=("games", "mean"),
-            平均差枚=("diff", "mean"),
-            データ件数=("diff", "count")
-        ).reset_index().sort_values("平均差枚", ascending=False)
-        st.dataframe(ranking, use_container_width=True, hide_index=True)
-        st.bar_chart(ranking.set_index("unit")["平均差枚"])
-
-    elif menu == "店舗傾向":
-        st.header("店舗データ分析")
-        daily = df.groupby("date").agg(
-            平均差枚=("diff", "mean"),
-            平均回転数=("games", "mean"),
-            プラス台数=("diff", lambda x: int((x > 0).sum())),
-            登録台数=("diff", "count")
-        ).sort_index()
-        st.line_chart(daily[["平均差枚", "平均回転数"]])
-        st.dataframe(daily, use_container_width=True)
-
-    st.caption("※設定推測・狙い台は、実績データに基づく参考分析です。設定を確定するものではありません。")
-
+runs = db.collection_runs(limit=1)
+latest_run = runs[0] if runs else None
+if latest_run:
+    status_label = "正常" if latest_run["status"] == "success" else "エラー"
+    st.caption(f"最終収集：{latest_run['finished_at']} / {status_label} / {latest_run.get('message') or ''}")
 else:
-    st.info("CSVデータをアップロードしてください。")
-    st.markdown("""
-    ### 今後の開発予定
-    - 毎日のデータ自動収集
-    - 東京喰種の設定推測
-    - 店舗の投入傾向分析
-    - 狙い台ランキング
-    - AI反省会
-    """)
+    st.info("まだ収集履歴がありません。データ取得元は未接続です。")
 
-st.caption("AI SLOT LAB | Version 0.2")
+stores = db.list_stores()
+if page == "DBメンテナンス":
+    st.subheader("データベースの保全")
+    checks = db.integrity_check()
+    if checks == ["ok"]:
+        st.success("SQLite整合性チェック：正常")
+    else:
+        st.error("SQLite整合性チェックで問題を検出しました")
+        st.code("\n".join(checks))
+
+    st.caption(f"DBスキーマバージョン：{db.schema_version()}")
+    st.caption("バックアップはSQLiteのオンラインバックアップ機能で作成します。アプリを閉じずに実行できます。")
+    if st.button("最新のデータベースをバックアップ", type="primary"):
+        try:
+            with tempfile.TemporaryDirectory() as temp_dir:
+                backup_path = db.backup_to(Path(temp_dir) / "ai_slot_lab_backup.sqlite3")
+                st.session_state["slotlab_backup_bytes"] = backup_path.read_bytes()
+            st.session_state["slotlab_backup_filename"] = (
+                f"ai_slot_lab_backup_{datetime.now().strftime('%Y%m%d_%H%M%S')}.sqlite3"
+            )
+            st.success(f"バックアップを作成しました（{len(st.session_state['slotlab_backup_bytes']):,} bytes）。下のボタンから保存できます。")
+        except Exception as exc:
+            st.error(f"バックアップに失敗しました：{type(exc).__name__}: {exc}")
+
+    if st.session_state.get("slotlab_backup_bytes"):
+        st.download_button(
+            "SQLiteバックアップをダウンロード",
+            data=st.session_state["slotlab_backup_bytes"],
+            file_name=st.session_state.get("slotlab_backup_filename", "ai_slot_lab_backup.sqlite3"),
+            mime="application/vnd.sqlite3",
+        )
+
+    st.caption("バックアップファイルは安全な場所に保管してください。復元する場合は、アプリを停止してからDBファイルを置き換えてください。")
+
+elif page == "収集状況":
+    st.subheader("データ収集ログ")
+    active_lease = db.collector_lease_status()
+    if active_lease:
+        expires = datetime.fromisoformat(active_lease["expires_at"].replace("Z", "+00:00")).astimezone(JST)
+        st.warning(f"別の収集プロセスが実行中です。リース期限：{expires:%Y-%m-%d %H:%M:%S} JST")
+    else:
+        st.success("現在、収集プロセスは実行中ではありません。")
+    log_rows = db.collection_runs(limit=100)
+    if log_rows:
+        st.dataframe(pd.DataFrame(log_rows), use_container_width=True, hide_index=True)
+    else:
+        st.info("収集ログはありません。")
+    st.code("python collector.py --interval 300", language="bash")
+    st.caption("このコマンドは別プロセスで実行します。許可済みの adapter がない状態では取得エラーを記録し、外部サイトにはアクセスしません。")
+
+elif page == "データ品質":
+    st.subheader("データ品質・観測時刻")
+    if not stores:
+        st.warning("品質を確認できる実データはまだありません。架空データは作成していません。")
+    else:
+        with st.sidebar:
+            quality_store = st.selectbox("品質確認 店舗", stores, key="quality_store")
+            quality_machines = db.list_machines(quality_store)
+            quality_machine = st.selectbox("品質確認 機種", quality_machines, key="quality_machine")
+        quality = db.quality_summary(quality_store, quality_machine)
+        q1, q2, q3 = st.columns(3)
+        q1.metric("保存レコード", f"{quality['total_rows']:,}件")
+        q2.metric("対象台数", f"{quality['units']:,}台")
+        diff_info = quality["fields"]["diff"]
+        q3.metric("差枚の取得率", f"{diff_info['known'] / quality['total_rows'] * 100:.1f}%" if quality['total_rows'] else "—")
+
+        labels = {
+            "games": "回転数", "diff": "差枚", "bb": "BB", "rb": "RB", "art": "ART",
+            "max_medals": "最大獲得", "total_starts": "総スタート数",
+            "combined_probability": "合算確率", "art_probability": "ART確率", "payout_rate": "出玉率",
+        }
+        quality_rows = []
+        for field, values in quality["fields"].items():
+            known = values["known"]
+            total = quality["total_rows"]
+            quality_rows.append({
+                "項目": labels[field], "取得済み": known, "未取得": values["missing"],
+                "取得率": f"{known / total * 100:.1f}%" if total else "—",
+            })
+        st.dataframe(pd.DataFrame(quality_rows), use_container_width=True, hide_index=True)
+
+        latest = quality.get("latest_observed_at")
+        if latest:
+            latest_dt = datetime.fromisoformat(latest.replace("Z", "+00:00"))
+            now_utc = datetime.now(timezone.utc)
+            age_seconds = (now_utc - latest_dt.astimezone(timezone.utc)).total_seconds()
+            local_text = latest_dt.astimezone(JST).strftime("%Y-%m-%d %H:%M:%S JST")
+            if age_seconds >= 0:
+                age_minutes = int(age_seconds // 60)
+                st.info(f"最終観測：{local_text} / 観測から {age_minutes:,} 分経過")
+            else:
+                st.warning(f"最終観測：{local_text} / 観測時刻が現在時刻より未来です。時刻設定を確認してください。")
+        else:
+            st.info("観測時刻はまだありません。")
+        st.caption("取得率は保存済みレコードに対する値です。未取得項目を0として扱わず、鮮度の合否もしきい値で勝手に判定しません。")
+
+elif not stores:
+    st.warning("実データはまだ登録されていません。架空データは表示していません。")
+    st.markdown(
+        """
+        **現在できること**
+        - SQLiteへの永続保存
+        - 同一内容の重複登録防止
+        - 台別履歴・ランキング・収集エラーの記録
+        - 許可されたデータ取得アダプターを接続後、5分間隔で新しい変化を保存
+
+        **まだできないこと**
+        - 台データオンラインからの自動取得（提供元の許可と正式な取得手段が未確認）
+        """
+    )
+else:
+    with st.sidebar:
+        store = st.selectbox("店舗", stores)
+        machines = db.list_machines(store)
+        machine = st.selectbox("機種", machines) if machines else None
+
+    if page == "ダッシュボード":
+        st.subheader("最新データ")
+        if machine:
+            rows = db.latest_per_unit(store, machine)
+            frame = pd.DataFrame(rows)
+            if not frame.empty:
+                c1, c2, c3 = st.columns(3)
+                c1.metric("登録台数", f"{len(frame)}台")
+                known_diff = frame["diff"].dropna()
+                c2.metric("平均差枚", f"{known_diff.mean():+.0f}枚" if not known_diff.empty else "未取得")
+                known_games = frame["games"].dropna()
+                c3.metric("平均回転数", f"{known_games.mean():,.0f}G" if not known_games.empty else "未取得")
+                show_cols = [c for c in ["unit_no", "business_date", "observed_at", "games", "diff", "bb", "rb", "art", "max_medals", "combined_probability"] if c in frame]
+                st.dataframe(frame[show_cols].rename(columns={"unit_no":"台番号", "business_date":"営業日", "observed_at":"観測時刻", "games":"回転数", "diff":"差枚", "bb":"BB", "rb":"RB", "art":"ART", "max_medals":"最大獲得", "combined_probability":"合算確率"}), use_container_width=True, hide_index=True)
+            else:
+                st.info("この機種のデータはまだありません。")
+
+    elif page == "台別履歴":
+        st.subheader("台別の変化履歴")
+        units = db.list_units(store, machine) if machine else []
+        if units:
+            unit = st.selectbox("台番号", units)
+            history = db.query_snapshots(store, machine, unit, limit=1000)
+            frame = pd.DataFrame(list(reversed(history)))
+            if not frame.empty:
+                st.caption(f"保存された変化：{len(frame)}件")
+                if frame["diff"].notna().any():
+                    st.line_chart(frame.set_index("observed_at")["diff"], y_label="差枚")
+                st.dataframe(frame[[c for c in ["business_date", "observed_at", "games", "diff", "bb", "rb", "art", "max_medals", "combined_probability", "art_probability"] if c in frame]], use_container_width=True, hide_index=True)
+        else:
+            st.info("台別履歴はまだありません。")
+
+    elif page == "台ランキング":
+        st.subheader("台ランキング（保存済みデータ）")
+        rows = db.latest_per_unit(store, machine) if machine else []
+        frame = pd.DataFrame(rows)
+        if not frame.empty and frame["diff"].notna().any():
+            ranked = frame.dropna(subset=["diff"]).sort_values("diff", ascending=False)
+            st.dataframe(ranked[["unit_no", "business_date", "games", "diff"]].rename(columns={"unit_no":"台番号", "business_date":"営業日", "games":"回転数", "diff":"最新差枚"}), use_container_width=True, hide_index=True)
+            st.bar_chart(ranked.set_index("unit_no")["diff"])
+        else:
+            st.info("差枚データがそろっていないため、ランキングは表示できません。")
+
+    elif page == "店舗傾向":
+        st.subheader("店舗の日別傾向")
+        daily_rows = db.latest_daily_snapshots(store, machine) if machine else []
+        daily_frame = pd.DataFrame(daily_rows)
+        if not daily_frame.empty:
+            daily_frame["business_date"] = pd.to_datetime(daily_frame["business_date"])
+            summary = daily_frame.groupby("business_date").agg(
+                登録台数=("unit_no", "nunique"),
+                平均差枚=("diff", "mean"),
+                合計差枚=("diff", lambda values: values.sum(min_count=1)),
+                プラス台数=("diff", lambda values: int((values.dropna() > 0).sum())),
+                差枚判明台数=("diff", "count"),
+                平均回転数=("games", "mean"),
+            )
+            summary["プラス台割合"] = (
+                summary["プラス台数"] / summary["差枚判明台数"].replace(0, pd.NA) * 100
+            )
+            c1, c2, c3 = st.columns(3)
+            c1.metric("分析日数", f"{len(summary)}日")
+            c2.metric("最新日の登録台数", f"{int(summary.iloc[-1]['登録台数'])}台")
+            latest_rate = summary.iloc[-1]["プラス台割合"]
+            c3.metric("最新日のプラス台割合", f"{latest_rate:.1f}%" if pd.notna(latest_rate) else "未取得")
+            chart_cols = [col for col in ["平均差枚", "合計差枚"] if summary[col].notna().any()]
+            if chart_cols:
+                st.line_chart(summary[chart_cols])
+            st.dataframe(summary.reset_index().rename(columns={"business_date": "営業日"}),
+                         use_container_width=True, hide_index=True)
+            st.caption("各営業日・各台の最後に観測した値を使い、5分ごとの途中経過を重複カウントしません。")
+        else:
+            st.info("店舗傾向を分析するデータがまだありません。")
+
+st.divider()
+st.caption("AI SLOT LAB v1.1 | 未取得・不明な数値はゼロに置き換えず、空欄のまま扱います。")
