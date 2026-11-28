@@ -14,18 +14,16 @@ def run_once(db_path: str, inbox: str, processed: str) -> dict[str, int]:
     db = Database(db_path)
     summary = {"files": 0, "records": 0, "inserted": 0, "duplicates": 0, "failed_files": 0}
     for path, records, _ in collect_from_drop_folder(inbox, processed):
-        inserted = 0
         try:
-            for record in records:
-                if db.save_snapshot(record):
-                    inserted += 1
+            batch = db.save_snapshots(records)
+            inserted = batch["inserted"]
             destination = Path(processed) / path.name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.move(str(path), str(destination))
             summary["files"] += 1
             summary["records"] += len(records)
             summary["inserted"] += inserted
-            summary["duplicates"] += len(records) - inserted
+            summary["duplicates"] += batch["duplicates"]
         except Exception:
             summary["failed_files"] += 1
             raise
