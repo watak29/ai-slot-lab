@@ -43,7 +43,7 @@ if auto_import_summary["files"]:
 
 with st.sidebar:
     st.header("分析メニュー")
-    page = st.radio("表示", ["ダッシュボード", "CSVデータ取込", "台別履歴", "台ランキング", "店舗傾向", "データ品質", "収集状況", "DBメンテナンス"])
+    page = st.radio("表示", ["東京喰種専用", "ダッシュボード", "CSVデータ取込", "台別履歴", "台ランキング", "店舗傾向", "データ品質", "収集状況", "DBメンテナンス"])
     st.caption("対象データ：許可されたデータ提供元から取得した実データのみ")
     st.caption("自動確認間隔：5分（collector.py を別プロセスで起動）")
 
@@ -176,6 +176,47 @@ elif page == "データ品質":
         else:
             st.info("観測時刻はまだありません。")
         st.caption("取得率は保存済みレコードに対する値です。未取得項目を0として扱わず、鮮度の合否もしきい値で勝手に判定しません。")
+
+elif page == "東京喰種専用":
+    st.subheader("🩸 L東京喰種 専用分析")
+    st.caption("東京喰種の実測データだけを抽出します。データがない場合、他機種の数値を混ぜません。")
+    if not stores:
+        st.warning("東京喰種の実データはまだ登録されていません。")
+    else:
+        ghoul_matches = {}
+        for store_name in stores:
+            matched = [name for name in db.list_machines(store_name) if "東京喰種" in name]
+            if matched:
+                ghoul_matches[store_name] = matched
+        if not ghoul_matches:
+            st.warning("現在のデータベースにL東京喰種の台データがありません。")
+            st.info("登録済みCSVは他機種のデータです。東京喰種の実測CSVを取り込むと、この画面に台番号別の分析が表示されます。")
+            template = "source,store,machine,unit_no,business_date,observed_at,diff,games,bb,rb,art,combined_probability,art_probability,payout_rate,max_medals,total_starts\n"
+            st.download_button("東京喰種データ用CSVテンプレート", data=template, file_name="tokyo_ghoul_data_template.csv", mime="text/csv")
+            st.caption("CSV取込メニューから実測値を入力して取り込めます。未取得項目は空欄でOKです。")
+        else:
+            ghoul_store = st.selectbox("店舗", list(ghoul_matches.keys()), key="ghoul_store")
+            ghoul_machine = st.selectbox("機種", ghoul_matches[ghoul_store], key="ghoul_machine")
+            rows = db.latest_per_unit(ghoul_store, ghoul_machine)
+            frame = pd.DataFrame(rows)
+            if not frame.empty:
+                a, b, c, d = st.columns(4)
+                a.metric("登録台数", f"{len(frame)}台")
+                known_diff = frame["diff"].dropna()
+                b.metric("平均差枚", f"{known_diff.mean():+.0f}枚" if not known_diff.empty else "未取得")
+                known_games = frame["games"].dropna()
+                c.metric("平均回転数", f"{known_games.mean():,.0f}G" if not known_games.empty else "未取得")
+                d.metric("差枚プラス", f"{int((known_diff > 0).sum())}台" if not known_diff.empty else "未取得")
+                display_cols = ["unit_no", "business_date", "observed_at", "games", "diff", "bb", "rb", "art", "max_medals", "combined_probability"]
+                st.dataframe(frame[[col for col in display_cols if col in frame]].rename(columns={"unit_no":"台番号", "business_date":"営業日", "observed_at":"観測時刻", "games":"回転数", "diff":"差枚", "bb":"BB", "rb":"RB", "art":"AT/ART", "max_medals":"最大獲得", "combined_probability":"合算確率"}), use_container_width=True, hide_index=True)
+                st.subheader("台番号別・差枚ランキング")
+                ranked = frame.dropna(subset=["diff"]).sort_values("diff", ascending=False)
+                if not ranked.empty:
+                    st.dataframe(ranked[["unit_no", "games", "diff"]].rename(columns={"unit_no":"台番号", "games":"回転数", "diff":"差枚"}), use_container_width=True, hide_index=True)
+                    st.bar_chart(ranked.set_index("unit_no")["diff"])
+                else:
+                    st.info("差枚データがないため、ランキングはまだ作成できません。")
+                st.caption("設定推測は実測値と機種別の公表スペックがそろってから追加します。現時点で設定を断定しません。")
 
 elif not stores:
     st.warning("実データはまだ登録されていません。架空データは表示していません。")
