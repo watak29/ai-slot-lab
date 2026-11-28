@@ -212,7 +212,8 @@ class Database:
         encoded = json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
         return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
-    def save_snapshot(self, record: dict[str, Any]) -> bool:
+    @staticmethod
+    def _normalize_snapshot(record: dict[str, Any]) -> dict[str, Any]:
         required = ("source", "store", "machine", "unit_no", "business_date", "observed_at")
         missing = [key for key in required if record.get(key) in (None, "")]
         if missing:
@@ -235,17 +236,29 @@ class Database:
                 if number != number or number in (float("inf"), float("-inf")):
                     raise ValueError(f"{field} must be finite or None")
                 normalized[field] = number
-        event_hash = self._event_hash(normalized)
+        return normalized
+
+    def save_snapshots(self, records: list[dict[str, Any]]) -> dict[str, int]:
+        """Validate and persist a complete import batch atomically."""
+        normalized_records = [self._normalize_snapshot(record) for record in records]
         columns = ("source", "store", "machine", "unit_no", "business_date", "observed_at",
                    *_FIELDS, "raw_data", "event_hash")
-        values = [normalized.get(k) for k in columns]
-        values[-1] = event_hash
-        if isinstance(values[-2], (dict, list)):
-            values[-2] = json.dumps(values[-2], ensure_ascii=False, sort_keys=True)
+        inserted = 0
         with self._connect() as conn:
             conn.execute("BEGIN IMMEDIATE")
-            cursor = conn.execute(
-                f"INSERT OR IGNORE INTO snapshots ({','.join(columns)}) "
-                f"VALUES ({','.join('?' for _ in columns)})", values
-            )
-            return cursor.rowcount == 1
+            for normalized in normalized_records:
+                event_hash = self._event_hash(normalized)
+                values = [normalized.get(k) for k in columns]
+                values[-1] = event_hash
+                if isinstance(values[-2], (dict, list)):
+                    values[-2] = json.dumps(values[-2], ensure_ascii=False, sort_keys=True)
+                cursor = conn.execute(
+                    f"INSERT OR IGNORE INTO snapshots ({','.join(columns)}) "
+                    f"VALUES ({','.join('?' for _ in columns)})", values
+                )
+                inserted += cursor.rowcount
+        return {"inserted": inserted, "duplicates": len(normalized_records) - inserted}
+
+    def save_snapshot(self, record: dict[str, Any]) -> bool:
+        """Persist one snapshot; return False when the event already exists."""
+        return self.save_snapshots([record])["inserted"] == 1
