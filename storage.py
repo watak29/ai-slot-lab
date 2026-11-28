@@ -239,6 +239,7 @@ class Database:
         columns = ("source", "store", "machine", "unit_no", "business_date", "observed_at",
                    *_FIELDS, "raw_data", "event_hash")
         values = [normalized.get(k) for k in columns]
+        values[-1] = event_hash
         if isinstance(values[-2], (dict, list)):
             values[-2] = json.dumps(values[-2], ensure_ascii=False, sort_keys=True)
         with self._connect() as conn:
