@@ -41,15 +41,15 @@ def read_csv_records(path: str | Path) -> Iterator[dict[str, Any]]:
             raise ValueError("CSV missing required columns: " + ", ".join(missing))
         for line_number, row in enumerate(reader, start=2):
             record: dict[str, Any] = dict(row)
-            for field in INTEGER_FIELDS:
-                record[field] = _number(row.get(field), field, True)
-            for field in FLOAT_FIELDS:
-                record[field] = _number(row.get(field), field, False)
             for field in REQUIRED_FIELDS:
                 value = row.get(field)
                 if value is None or not value.strip():
                     raise ValueError(f"line {line_number}: {field} is required")
                 record[field] = value.strip()
+            for field in INTEGER_FIELDS:
+                record[field] = _number(row.get(field), field, True)
+            for field in FLOAT_FIELDS:
+                record[field] = _number(row.get(field), field, False)
             record["raw_data"] = json.dumps(row, ensure_ascii=False, sort_keys=True)
             yield record
 
