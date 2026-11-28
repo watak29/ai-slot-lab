@@ -68,9 +68,7 @@ def collect_from_drop_folder(
         try:
             # Parse the complete file before the caller persists any rows.
             records = list(read_csv_records(path))
-            yield_records = records
-            counts["files"] += 1
-            yield path, yield_records, counts
+            yield path, records, counts
         except Exception:
             counts["failed_files"] += 1
             raise
