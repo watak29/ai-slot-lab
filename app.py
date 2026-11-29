@@ -96,9 +96,18 @@ elif page == "データ取込" or page == "CSVデータ取込":
     st.subheader("CSVデータを取り込む")
     st.write("データ提供元から正規の方法で取得したCSVを選択してください。取り込んだ実測値はSQLiteに保存され、台別履歴・ランキングに反映されます。")
     st.caption("必須列：source, store, machine, unit_no, business_date, observed_at。未取得の数値は空欄のままで保存します。")
-    uploaded = st.file_uploader("台データCSV", type=["csv"], help="UTF-8またはUTF-8 BOM付きCSV")
+    template = "source,store,machine,unit_no,business_date,observed_at,games,diff,bb,rb,art,max_medals,total_starts,combined_probability,art_probability,payout_rate\\n"
+    st.download_button("入力用CSVテンプレートをダウンロード", data=template, file_name="ai_slot_lab_import_template.csv", mime="text/csv", width="stretch")
+    uploaded = st.file_uploader("台データCSVを選択", type=["csv"], help="UTF-8またはUTF-8 BOM付きCSV")
     if uploaded is not None:
         st.caption(f"選択ファイル：{uploaded.name}（{uploaded.size:,} bytes）")
+        try:
+            preview = pd.read_csv(uploaded, encoding="utf-8-sig")
+            st.caption(f"読み込みプレビュー：{len(preview):,}行")
+            st.dataframe(preview.head(8), use_container_width=True, hide_index=True)
+            uploaded.seek(0)
+        except Exception as exc:
+            st.error(f"CSVをプレビューできません：{type(exc).__name__}: {exc}")
         if st.button("このCSVをデータベースに取り込む", type="primary"):
             try:
                 from provider_adapter import read_csv_records
