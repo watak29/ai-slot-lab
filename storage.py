@@ -8,6 +8,16 @@ from pathlib import Path
 from typing import Any
 
 
+_EXCLUDE_ESTIMATED_SQL = """
+    lower(source) NOT LIKE '%estimated%'
+    AND lower(source) NOT LIKE '%estimate%'
+    AND lower(source) NOT LIKE '%sample%'
+    AND lower(source) NOT LIKE '%demo%'
+    AND source NOT LIKE '%仮データ%'
+    AND source NOT LIKE '%推定%'
+"""
+
+
 _FIELDS = (
     "games", "diff", "bb", "rb", "art", "max_medals",
     "total_starts", "combined_probability", "art_probability", "payout_rate",
@@ -153,19 +163,19 @@ class Database:
     def list_stores(self) -> list[str]:
         with self._connect() as conn:
             return [r[0] for r in conn.execute(
-                "SELECT DISTINCT store FROM snapshots ORDER BY store"
+                f"SELECT DISTINCT store FROM snapshots WHERE {_EXCLUDE_ESTIMATED_SQL} ORDER BY store"
             )]
 
     def list_machines(self, store: str) -> list[str]:
         with self._connect() as conn:
             return [r[0] for r in conn.execute(
-                "SELECT DISTINCT machine FROM snapshots WHERE store=? ORDER BY machine", (store,)
+                f"SELECT DISTINCT machine FROM snapshots WHERE store=? AND {_EXCLUDE_ESTIMATED_SQL} ORDER BY machine", (store,)
             )]
 
     def list_units(self, store: str, machine: str) -> list[int]:
         with self._connect() as conn:
             return [int(r[0]) for r in conn.execute(
-                "SELECT DISTINCT unit_no FROM snapshots WHERE store=? AND machine=? ORDER BY unit_no",
+                f"SELECT DISTINCT unit_no FROM snapshots WHERE store=? AND machine=? AND {_EXCLUDE_ESTIMATED_SQL} ORDER BY unit_no",
                 (store, machine),
             )]
 
@@ -175,7 +185,7 @@ class Database:
                 SELECT s.* FROM snapshots s
                 JOIN (
                     SELECT unit_no, MAX(id) AS latest_id FROM snapshots
-                    WHERE store=? AND machine=? GROUP BY unit_no
+                    WHERE store=? AND machine=? AND {_EXCLUDE_ESTIMATED_SQL} GROUP BY unit_no
                 ) latest ON latest.latest_id=s.id
                 ORDER BY s.unit_no
             """, (store, machine)).fetchall()
@@ -187,7 +197,7 @@ class Database:
         with self._connect() as conn:
             rows = conn.execute("""
                 SELECT * FROM snapshots
-                WHERE store=? AND machine=? AND unit_no=?
+                WHERE store=? AND machine=? AND unit_no=? AND {_EXCLUDE_ESTIMATED_SQL}
                 ORDER BY id DESC LIMIT ?
             """, (store, machine, int(unit_no), max(1, int(limit)))).fetchall()
             return [dict(row) for row in rows]
@@ -198,7 +208,7 @@ class Database:
                 SELECT s.* FROM snapshots s
                 JOIN (
                     SELECT unit_no, business_date, MAX(id) AS latest_id
-                    FROM snapshots WHERE store=? AND machine=?
+                    FROM snapshots WHERE store=? AND machine=? AND {_EXCLUDE_ESTIMATED_SQL}
                     GROUP BY unit_no, business_date
                 ) latest ON latest.latest_id=s.id
                 ORDER BY s.business_date, s.unit_no
@@ -208,7 +218,7 @@ class Database:
     def quality_summary(self, store: str, machine: str) -> dict[str, Any]:
         with self._connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM snapshots WHERE store=? AND machine=?", (store, machine)
+                f"SELECT * FROM snapshots WHERE store=? AND machine=? AND {_EXCLUDE_ESTIMATED_SQL}", (store, machine)
             ).fetchall()
         total = len(rows)
         fields = {}
