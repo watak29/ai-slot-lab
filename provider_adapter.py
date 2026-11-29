@@ -93,3 +93,11 @@ def collect_from_drop_folder(
             counts["failed_files"] += 1
             raise
     return counts
+
+
+
+def is_estimated_source(source: str | None) -> bool:
+    """Identify explicitly estimated/demo sources that must not enter measured-data views."""
+    normalized = (source or "").strip().casefold().replace("_", "-")
+    markers = ("estimated", "estimate", "sample", "demo", "仮データ", "推定")
+    return any(marker in normalized for marker in markers)
