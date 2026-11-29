@@ -8,6 +8,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -35,7 +36,10 @@ def read_csv_records(path: str | Path) -> Iterator[dict[str, Any]]:
     csv_path = Path(path)
     with csv_path.open("r", encoding="utf-8-sig", newline="") as stream:
         reader = csv.DictReader(stream)
-        headers = set(reader.fieldnames or [])
+        header_list = reader.fieldnames or []
+        headers = set(header_list)
+        if len(header_list) != len(headers):
+            raise ValueError("CSV contains duplicate column names")
         missing = [field for field in REQUIRED_FIELDS if field not in headers]
         if missing:
             raise ValueError("CSV missing required columns: " + ", ".join(missing))
@@ -46,6 +50,22 @@ def read_csv_records(path: str | Path) -> Iterator[dict[str, Any]]:
                 if value is None or not value.strip():
                     raise ValueError(f"line {line_number}: {field} is required")
                 record[field] = value.strip()
+            try:
+                date.fromisoformat(record["business_date"])
+            except ValueError as exc:
+                raise ValueError(
+                    f"line {line_number}: business_date must use YYYY-MM-DD"
+                ) from exc
+            try:
+                observed = datetime.fromisoformat(record["observed_at"])
+            except ValueError as exc:
+                raise ValueError(
+                    f"line {line_number}: observed_at must be an ISO 8601 datetime"
+                ) from exc
+            if observed.tzinfo is None or observed.utcoffset() is None:
+                raise ValueError(
+                    f"line {line_number}: observed_at must include a timezone offset"
+                )
             for field in INTEGER_FIELDS:
                 record[field] = _number(row.get(field), field, True)
             for field in FLOAT_FIELDS:
