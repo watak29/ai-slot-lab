@@ -65,7 +65,7 @@ if page == "ホーム":
     ghoul_matches = {name: found for name, found in ghoul_matches.items() if found}
     if not ghoul_matches:
         st.info("東京喰種のデータはまだ登録されていません。まずはCSVを取り込んでください。")
-        st.download_button("東京喰種CSVテンプレートをダウンロード", data="source,store,machine,unit_no,business_date,observed_at,diff,games,bb,rb,art\\n", file_name="tokyo_ghoul_template.csv", mime="text/csv")
+        st.download_button("東京喰種CSVテンプレートをダウンロード", data="source,store,machine,unit_no,business_date,observed_at,diff,games,bb,rb,art\n", file_name="tokyo_ghoul_template.csv", mime="text/csv")
         st.caption("CSVを用意できたら、左の「データ取込」から追加できます。")
     else:
         preferred = next((name for name in ghoul_matches if "茨木" in name), next(iter(ghoul_matches)))
@@ -85,7 +85,7 @@ if page == "ホーム":
             c4.metric("プラス台", f"{int((diff_values > 0).sum())}台" if not diff_values.empty else "未取得")
             st.subheader("最新の台データ")
             cols = [c for c in ["unit_no", "business_date", "games", "diff"] if c in home_frame]
-            st.dataframe(home_frame[cols].rename(columns={"unit_no":"台番号", "business_date":"営業日", "games":"回転数", "diff":"差枚"}), hide_index=True, width="stretch")
+            st.dataframe(home_frame[cols].rename(columns={"unit_no":"台番号", "business_date":"営業日", "games":"回転数", "diff":"差枚"}), hide_index=True)
             if not diff_values.empty:
                 st.subheader("差枚ランキング")
                 ranked = home_frame.dropna(subset=["diff"]).sort_values("diff", ascending=False)
@@ -96,8 +96,8 @@ elif page == "データ取込" or page == "CSVデータ取込":
     st.subheader("CSVデータを取り込む")
     st.write("データ提供元から正規の方法で取得したCSVを選択してください。取り込んだ実測値はSQLiteに保存され、台別履歴・ランキングに反映されます。")
     st.caption("必須列：source, store, machine, unit_no, business_date, observed_at。未取得の数値は空欄のままで保存します。")
-    template = "source,store,machine,unit_no,business_date,observed_at,games,diff,bb,rb,art,max_medals,total_starts,combined_probability,art_probability,payout_rate\\n"
-    st.download_button("入力用CSVテンプレートをダウンロード", data=template, file_name="ai_slot_lab_import_template.csv", mime="text/csv", width="stretch")
+    template = "source,store,machine,unit_no,business_date,observed_at,games,diff,bb,rb,art,max_medals,total_starts,combined_probability,art_probability,payout_rate\n"
+    st.download_button("入力用CSVテンプレートをダウンロード", data=template, file_name="ai_slot_lab_import_template.csv", mime="text/csv")
     uploaded = st.file_uploader("台データCSVを選択", type=["csv"], help="UTF-8またはUTF-8 BOM付きCSV")
     if uploaded is not None:
         st.caption(f"選択ファイル：{uploaded.name}（{uploaded.size:,} bytes）")
