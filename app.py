@@ -261,6 +261,31 @@ elif page == "東京喰種分析" or page == "東京喰種専用":
                     st.bar_chart(ranked.set_index("unit_no")["diff"])
                 else:
                     st.info("差枚データがないため、ランキングはまだ作成できません。")
+                st.subheader("営業日別の台データ推移")
+                from analytics import summarize_daily_machine
+                daily_rows = db.latest_daily_snapshots(ghoul_store, ghoul_machine)
+                daily_summary = summarize_daily_machine(daily_rows)
+                if daily_summary:
+                    daily_frame = pd.DataFrame(daily_summary)
+                    st.caption("各営業日・各台の最終観測値を集計。未取得値は平均・プラス率の分母から除外しています。")
+                    trend_cols = ["business_date", "units", "diff_known_units", "average_diff", "positive_units", "positive_rate", "average_games"]
+                    trend_labels = {
+                        "business_date": "営業日", "units": "対象台数",
+                        "diff_known_units": "差枚取得台数", "average_diff": "平均差枚",
+                        "positive_units": "プラス台数", "positive_rate": "プラス率",
+                        "average_games": "平均回転数",
+                    }
+                    display_daily = daily_frame[trend_cols].rename(columns=trend_labels)
+                    st.dataframe(display_daily, use_container_width=True, hide_index=True)
+                    chart_frame = daily_frame.set_index("business_date")
+                    st.markdown("**日別平均差枚（取得済み台のみ）**")
+                    st.line_chart(chart_frame[["average_diff"]])
+                    st.markdown("**日別プラス台率（差枚取得済み台のみ）**")
+                    st.line_chart(chart_frame[["positive_rate"]])
+                    st.markdown("**日別平均回転数（取得済み台のみ）**")
+                    st.line_chart(chart_frame[["average_games"]])
+                else:
+                    st.info("営業日別の履歴がまだありません。複数日の実測CSVを取り込むと推移を確認できます。")
                 st.caption("設定推測は実測値と機種別の公表スペックがそろってから追加します。現時点で設定を断定しません。")
 
 elif not stores:
