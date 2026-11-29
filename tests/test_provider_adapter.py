@@ -24,7 +24,8 @@ class ProviderAdapterValidationTests(unittest.TestCase):
         self.assertTrue(is_estimated_source("pekasen-public-estimated"))
         self.assertTrue(is_estimated_source("sample-data"))
         self.assertTrue(is_estimated_source("推定値"))
-        self.assertFalse(is_estimated_source("台DATAONLINE-authorized-export"))
+        self.assertTrue(is_estimated_source("台DATAONLINE-authorized-export"))
+        self.assertFalse(is_estimated_source("manual-authorized-fixture"))
 
     def test_valid_timezone_aware_record_is_normalized(self):
         headers = [
