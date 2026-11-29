@@ -65,7 +65,7 @@ if page == "ホーム":
     ghoul_matches = {name: found for name, found in ghoul_matches.items() if found}
     if not ghoul_matches:
         st.info("東京喰種のデータはまだ登録されていません。まずはCSVを取り込んでください。")
-        st.download_button("東京喰種CSVテンプレートをダウンロード", data="source,store,machine,unit_no,business_date,observed_at,diff,games,bb,rb,art\\n", file_name="tokyo_ghoul_template.csv", mime="text/csv", width="stretch")
+        st.download_button("東京喰種CSVテンプレートをダウンロード", data="source,store,machine,unit_no,business_date,observed_at,diff,games,bb,rb,art\\n", file_name="tokyo_ghoul_template.csv", mime="text/csv")
         st.caption("CSVを用意できたら、左の「データ取込」から追加できます。")
     else:
         preferred = next((name for name in ghoul_matches if "茨木" in name), next(iter(ghoul_matches)))
