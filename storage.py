@@ -181,7 +181,7 @@ class Database:
 
     def latest_per_unit(self, store: str, machine: str) -> list[dict[str, Any]]:
         with self._connect() as conn:
-            rows = conn.execute("""
+            rows = conn.execute(f"""
                 SELECT s.* FROM snapshots s
                 JOIN (
                     SELECT unit_no, MAX(id) AS latest_id FROM snapshots
@@ -195,7 +195,7 @@ class Database:
         self, store: str, machine: str, unit_no: int, limit: int = 1000
     ) -> list[dict[str, Any]]:
         with self._connect() as conn:
-            rows = conn.execute("""
+            rows = conn.execute(f"""
                 SELECT * FROM snapshots
                 WHERE store=? AND machine=? AND unit_no=? AND {_EXCLUDE_ESTIMATED_SQL}
                 ORDER BY id DESC LIMIT ?
@@ -204,7 +204,7 @@ class Database:
 
     def latest_daily_snapshots(self, store: str, machine: str) -> list[dict[str, Any]]:
         with self._connect() as conn:
-            rows = conn.execute("""
+            rows = conn.execute(f"""
                 SELECT s.* FROM snapshots s
                 JOIN (
                     SELECT unit_no, business_date, MAX(id) AS latest_id
