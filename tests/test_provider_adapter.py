@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from provider_adapter import read_csv_records
+from provider_adapter import is_estimated_source, read_csv_records
 
 
 class ProviderAdapterValidationTests(unittest.TestCase):
@@ -19,6 +19,12 @@ class ProviderAdapterValidationTests(unittest.TestCase):
             writer = csv.writer(stream)
             writer.writerow(headers)
             writer.writerow(row)
+
+    def test_estimated_sources_are_classified_and_live_sources_are_not(self):
+        self.assertTrue(is_estimated_source("pekasen-public-estimated"))
+        self.assertTrue(is_estimated_source("sample-data"))
+        self.assertTrue(is_estimated_source("推定値"))
+        self.assertFalse(is_estimated_source("台DATAONLINE-authorized-export"))
 
     def test_valid_timezone_aware_record_is_normalized(self):
         headers = [
