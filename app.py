@@ -26,15 +26,29 @@ auto_import_summary = {"inserted": 0, "duplicates": 0, "files": 0}
 if AUTO_IMPORT_DIR.exists():
     try:
         from provider_adapter import read_csv_records
+        from provider_adapter import is_estimated_source
         for csv_path in sorted(AUTO_IMPORT_DIR.glob("*.csv")):
             records = list(read_csv_records(csv_path))
-            if records:
-                result = db.save_snapshots(records)
+            # Estimated/demo rows are retained as reference files but never
+            # silently mixed into measured-data dashboards.
+            measured_records = [r for r in records if not is_estimated_source(r.get("source"))]
+            if measured_records:
+                result = db.save_snapshots(measured_records)
                 auto_import_summary["inserted"] += result["inserted"]
                 auto_import_summary["duplicates"] += result["duplicates"]
                 auto_import_summary["files"] += 1
     except Exception as exc:
         st.error(f"同梱CSVの自動取込に失敗しました：{type(exc).__name__}: {exc}")
+if AUTO_IMPORT_DIR.exists():
+    from provider_adapter import is_estimated_source, read_csv_records
+    estimated_rows = 0
+    for csv_path in sorted(AUTO_IMPORT_DIR.glob("*.csv")):
+        try:
+            estimated_rows += sum(1 for row in read_csv_records(csv_path) if is_estimated_source(row.get("source")))
+        except Exception:
+            pass
+    if estimated_rows:
+        st.warning(f"推定・サンプル扱いのデータ {estimated_rows}件は、実測データの集計から除外しています。")
 if auto_import_summary["files"]:
     st.caption(
         f"同梱CSV自動取込：新規 {auto_import_summary['inserted']}件 / "
