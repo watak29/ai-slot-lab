@@ -60,37 +60,59 @@ else:
 stores = db.list_stores()
 if page == "ホーム":
     st.subheader("今日の状況")
-    st.caption("SUPER COSMO PREMIUM茨木インター店｜L東京喰種")
-    ghoul_matches = {name: [m for m in db.list_machines(name) if "東京喰種" in m] for name in stores}
-    ghoul_matches = {name: found for name, found in ghoul_matches.items() if found}
-    if not ghoul_matches:
-        st.info("東京喰種のデータはまだ登録されていません。まずはCSVを取り込んでください。")
-        st.download_button("東京喰種CSVテンプレートをダウンロード", data="source,store,machine,unit_no,business_date,observed_at,diff,games,bb,rb,art\n", file_name="tokyo_ghoul_template.csv", mime="text/csv")
-        st.caption("CSVを用意できたら、左の「データ取込」から追加できます。")
+    st.caption("SUPER COSMO PREMIUM茨木インター店｜保存済み実データ")
+    if not stores:
+        st.info("データがまだありません。まずは「データ取込」からCSVを追加してください。")
+        st.download_button(
+            "CSVテンプレートをダウンロード",
+            data="source,store,machine,unit_no,business_date,observed_at,games,diff,bb,rb,art\\n",
+            file_name="ai_slot_lab_template.csv",
+            mime="text/csv",
+        )
     else:
-        preferred = next((name for name in ghoul_matches if "茨木" in name), next(iter(ghoul_matches)))
-        home_store = st.selectbox("店舗", list(ghoul_matches), index=list(ghoul_matches).index(preferred), key="home_store")
-        home_machine = st.selectbox("機種", ghoul_matches[home_store], key="home_machine")
-        home_frame = pd.DataFrame(db.latest_per_unit(home_store, home_machine))
+        preferred_store = next((name for name in stores if "茨木" in name), stores[0])
+        selected_store = st.selectbox(
+            "店舗", stores, index=stores.index(preferred_store), key="home_store"
+        )
+        machines = db.list_machines(selected_store)
+        ghoul_index = next((i for i, name in enumerate(machines) if "東京喰種" in name), 0)
+        selected_machine = st.selectbox(
+            "機種", machines, index=ghoul_index, key="home_machine"
+        )
+        if "東京喰種" not in selected_machine:
+            st.info(
+                "この店舗の東京喰種データはまだありません。現在は登録済みの別機種データを表示しています。"
+                "東京喰種の実測CSVを取り込むと、機種を選択して分析できます。"
+            )
+        home_frame = pd.DataFrame(db.latest_per_unit(selected_store, selected_machine))
         if home_frame.empty:
-            st.info("表示できる台データがありません。")
+            st.info("選択した機種の台データはまだありません。")
         else:
             diff_values = home_frame["diff"].dropna()
             game_values = home_frame["games"].dropna()
-            c1, c2 = st.columns(2)
+            c1, c2, c3, c4 = st.columns(4)
             c1.metric("登録台数", f"{len(home_frame)}台")
             c2.metric("平均差枚", f"{diff_values.mean():+.0f}枚" if not diff_values.empty else "未取得")
-            c3, c4 = st.columns(2)
             c3.metric("平均回転数", f"{game_values.mean():,.0f}G" if not game_values.empty else "未取得")
-            c4.metric("プラス台", f"{int((diff_values > 0).sum())}台" if not diff_values.empty else "未取得")
+            c4.metric("差枚プラス", f"{int((diff_values > 0).sum())}台" if not diff_values.empty else "未取得")
             st.subheader("最新の台データ")
-            cols = [c for c in ["unit_no", "business_date", "games", "diff"] if c in home_frame]
-            st.dataframe(home_frame[cols].rename(columns={"unit_no":"台番号", "business_date":"営業日", "games":"回転数", "diff":"差枚"}), hide_index=True)
+            cols = [col for col in [
+                "unit_no", "business_date", "observed_at", "games", "diff", "bb", "rb", "art"
+            ] if col in home_frame]
+            labels = {
+                "unit_no": "台番号", "business_date": "営業日", "observed_at": "観測時刻",
+                "games": "回転数", "diff": "差枚", "bb": "BB", "rb": "RB", "art": "AT/ART",
+            }
+            st.dataframe(
+                home_frame[cols].rename(columns=labels),
+                use_container_width=True,
+                hide_index=True,
+            )
             if not diff_values.empty:
                 st.subheader("差枚ランキング")
                 ranked = home_frame.dropna(subset=["diff"]).sort_values("diff", ascending=False)
                 st.bar_chart(ranked.set_index("unit_no")["diff"])
-            st.caption("保存済みデータの集計です。設定推測や翌日の予測とは区別しています。")
+            st.caption("表示内容は保存済みデータの集計です。設定推測や翌日の予測とは区別しています。")
 
 elif page == "データ取込" or page == "CSVデータ取込":
     st.subheader("CSVデータを取り込む")
