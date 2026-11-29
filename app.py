@@ -43,7 +43,9 @@ if auto_import_summary["files"]:
 
 with st.sidebar:
     st.header("分析メニュー")
-    page = st.radio("表示", ["東京喰種専用", "ダッシュボード", "CSVデータ取込", "台別履歴", "台ランキング", "店舗傾向", "データ品質", "収集状況", "DBメンテナンス"])
+    page = st.radio("メニュー", ["ホーム", "東京喰種分析", "データ取込", "台別履歴", "ランキング", "店舗傾向", "データ品質", "収集状況", "設定・バックアップ"])
+    st.caption("対象：SUPER COSMO PREMIUM茨木インター店 / L東京喰種")
+    st.caption("実際に取り込んだデータのみ表示します。")
     st.caption("対象データ：許可されたデータ提供元から取得した実データのみ")
     st.caption("自動確認間隔：5分（collector.py を別プロセスで起動）")
 
@@ -56,7 +58,41 @@ else:
     st.info("まだ収集履歴がありません。データ取得元は未接続です。")
 
 stores = db.list_stores()
-if page == "CSVデータ取込":
+if page == "ホーム":
+    st.subheader("今日の状況")
+    st.caption("SUPER COSMO PREMIUM茨木インター店｜L東京喰種")
+    ghoul_matches = {name: [m for m in db.list_machines(name) if "東京喰種" in m] for name in stores}
+    ghoul_matches = {name: found for name, found in ghoul_matches.items() if found}
+    if not ghoul_matches:
+        st.info("東京喰種のデータはまだ登録されていません。まずはCSVを取り込んでください。")
+        st.download_button("東京喰種CSVテンプレートをダウンロード", data="source,store,machine,unit_no,business_date,observed_at,diff,games,bb,rb,art\\n", file_name="tokyo_ghoul_template.csv", mime="text/csv", width="stretch")
+        st.caption("CSVを用意できたら、左の「データ取込」から追加できます。")
+    else:
+        preferred = next((name for name in ghoul_matches if "茨木" in name), next(iter(ghoul_matches)))
+        home_store = st.selectbox("店舗", list(ghoul_matches), index=list(ghoul_matches).index(preferred), key="home_store")
+        home_machine = st.selectbox("機種", ghoul_matches[home_store], key="home_machine")
+        home_frame = pd.DataFrame(db.latest_per_unit(home_store, home_machine))
+        if home_frame.empty:
+            st.info("表示できる台データがありません。")
+        else:
+            diff_values = home_frame["diff"].dropna()
+            game_values = home_frame["games"].dropna()
+            c1, c2 = st.columns(2)
+            c1.metric("登録台数", f"{len(home_frame)}台")
+            c2.metric("平均差枚", f"{diff_values.mean():+.0f}枚" if not diff_values.empty else "未取得")
+            c3, c4 = st.columns(2)
+            c3.metric("平均回転数", f"{game_values.mean():,.0f}G" if not game_values.empty else "未取得")
+            c4.metric("プラス台", f"{int((diff_values > 0).sum())}台" if not diff_values.empty else "未取得")
+            st.subheader("最新の台データ")
+            cols = [c for c in ["unit_no", "business_date", "games", "diff"] if c in home_frame]
+            st.dataframe(home_frame[cols].rename(columns={"unit_no":"台番号", "business_date":"営業日", "games":"回転数", "diff":"差枚"}), hide_index=True, width="stretch")
+            if not diff_values.empty:
+                st.subheader("差枚ランキング")
+                ranked = home_frame.dropna(subset=["diff"]).sort_values("diff", ascending=False)
+                st.bar_chart(ranked.set_index("unit_no")["diff"])
+            st.caption("保存済みデータの集計です。設定推測や翌日の予測とは区別しています。")
+
+elif page == "データ取込" or page == "CSVデータ取込":
     st.subheader("CSVデータを取り込む")
     st.write("データ提供元から正規の方法で取得したCSVを選択してください。取り込んだ実測値はSQLiteに保存され、台別履歴・ランキングに反映されます。")
     st.caption("必須列：source, store, machine, unit_no, business_date, observed_at。未取得の数値は空欄のままで保存します。")
@@ -82,7 +118,7 @@ if page == "CSVデータ取込":
             except Exception as exc:
                 st.error(f"取込に失敗しました：{type(exc).__name__}: {exc}")
 
-if page == "DBメンテナンス":
+if page == "設定・バックアップ" or page == "DBメンテナンス":
     st.subheader("データベースの保全")
     checks = db.integrity_check()
     if checks == ["ok"]:
@@ -177,7 +213,7 @@ elif page == "データ品質":
             st.info("観測時刻はまだありません。")
         st.caption("取得率は保存済みレコードに対する値です。未取得項目を0として扱わず、鮮度の合否もしきい値で勝手に判定しません。")
 
-elif page == "東京喰種専用":
+elif page == "東京喰種分析" or page == "東京喰種専用":
     st.subheader("🩸 L東京喰種 専用分析")
     st.caption("東京喰種の実測データだけを抽出します。データがない場合、他機種の数値を混ぜません。")
     if not stores:
@@ -270,7 +306,7 @@ else:
         else:
             st.info("台別履歴はまだありません。")
 
-    elif page == "台ランキング":
+    elif page == "ランキング" or page == "台ランキング":
         st.subheader("台ランキング（保存済みデータ）")
         rows = db.latest_per_unit(store, machine) if machine else []
         frame = pd.DataFrame(rows)
