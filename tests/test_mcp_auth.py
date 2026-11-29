@@ -7,7 +7,8 @@ from unittest.mock import patch
 import httpx
 
 from storage import Database
-from mcp_server import create_app
+from mcp_server import BearerTokenMiddleware, create_app
+from starlette.responses import PlainTextResponse
 
 
 class MCPAuthenticationTests(unittest.IsolatedAsyncioTestCase):
@@ -48,11 +49,23 @@ class MCPAuthenticationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 401)
 
     async def test_valid_token_passes_authentication_gate(self):
-        response = await self.client.post(
-            "/mcp", json={},
-            headers={"Authorization": "Bearer T7x9Q2m4V8p1K6n3R5w0B7c9D2f4H8j1"},
+        async def endpoint(scope, receive, send):
+            response = PlainTextResponse("authenticated", status_code=200)
+            await response(scope, receive, send)
+
+        protected = BearerTokenMiddleware(
+            endpoint, "T7x9Q2m4V8p1K6n3R5w0B7c9D2f4H8j1"
         )
-        self.assertNotEqual(response.status_code, 401)
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=protected),
+            base_url="http://testserver",
+        ) as client:
+            response = await client.post(
+                "/mcp",
+                headers={"Authorization": "Bearer T7x9Q2m4V8p1K6n3R5w0B7c9D2f4H8j1"},
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.text, "authenticated")
 
     def test_missing_or_short_token_prevents_startup(self):
         for token in ("", "a" * 31):
