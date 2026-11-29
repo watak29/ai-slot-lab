@@ -70,6 +70,26 @@ class StorageTests(unittest.TestCase):
         self.assertEqual(len(daily), 1)
         self.assertEqual(daily[0]["diff"], 250)
 
+    def test_estimated_rows_are_preserved_but_excluded_from_analysis(self):
+        self.db.save_snapshot(self.sample(source="measured-provider", diff=120))
+        self.db.save_snapshot(self.sample(
+            source="pekasen-public-estimated", unit_no=102, diff=9999
+        ))
+        self.assertEqual(self.db.list_units("test-store", "test-machine"), [101])
+        self.assertEqual(
+            [row["unit_no"] for row in self.db.latest_per_unit("test-store", "test-machine")],
+            [101],
+        )
+        self.assertEqual(self.db.query_snapshots("test-store", "test-machine", 102), [])
+        self.assertEqual(
+            self.db.quality_summary("test-store", "test-machine")["total_rows"], 1
+        )
+        with self.db._connect() as conn:
+            count = conn.execute(
+                "SELECT COUNT(*) FROM snapshots WHERE source LIKE '%estimated%'"
+            ).fetchone()[0]
+        self.assertEqual(count, 1)
+
     def test_quality_summary_counts_unknown_values(self):
         self.db.save_snapshot(self.sample())
         summary = self.db.quality_summary("test-store", "test-machine")
