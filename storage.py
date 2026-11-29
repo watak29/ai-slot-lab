@@ -125,6 +125,23 @@ class Database:
             ).fetchall()
             return [dict(row) for row in rows]
 
+    def record_collection_run(
+        self, *, status: str, message: str, adapter: str,
+        fetched_count: int = 0, inserted_count: int = 0, duplicate_count: int = 0,
+    ) -> None:
+        """Persist one collector attempt, including failures, for the status screen."""
+        if status not in {"success", "partial", "failed"}:
+            raise ValueError("status must be success, partial, or failed")
+        with self._connect() as conn:
+            conn.execute(
+                """INSERT INTO collection_runs
+                   (finished_at, status, message, adapter, fetched_count,
+                    inserted_count, duplicate_count)
+                   VALUES (CURRENT_TIMESTAMP, ?, ?, ?, ?, ?, ?)""",
+                (status, str(message)[:2000], str(adapter)[:200],
+                 int(fetched_count), int(inserted_count), int(duplicate_count)),
+            )
+
     def collector_lease_status(self) -> dict[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute(
