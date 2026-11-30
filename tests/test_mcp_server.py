@@ -65,6 +65,24 @@ class MCPReadOnlyTests(unittest.TestCase):
         result = read_unit_history("test-store", "L東京喰種", 101, 10000)
         self.assertEqual(result["count"], 1)
 
+    def test_unknown_source_is_excluded_by_default(self):
+        self.db.save_snapshot({
+            "source": "slo-navi-public-page",
+            "store": "test-store", "machine": "L東京喰種", "unit_no": 103,
+            "business_date": "2026-11-29",
+            "observed_at": "2026-11-29T11:00:00+09:00", "diff": 8888,
+        })
+        result = read_latest_machine("test-store", "L東京喰種")
+        self.assertEqual([row["unit_no"] for row in result["units"]], [101])
+
+    def test_mcp_database_is_read_only_and_missing_file_fails(self):
+        from mcp_server import _db
+        self.assertTrue(_db().read_only)
+        missing = str(Path(self.temp.name) / "missing.sqlite3")
+        with patch.dict(os.environ, {"AI_SLOT_LAB_DB": missing}):
+            with self.assertRaises(FileNotFoundError):
+                _db()
+
 
 if __name__ == "__main__":
     unittest.main()

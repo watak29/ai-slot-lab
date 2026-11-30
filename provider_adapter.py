@@ -12,6 +12,8 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Iterator
 
+from source_policy import is_measured_source
+
 INTEGER_FIELDS = ("unit_no", "games", "diff", "bb", "rb", "art", "max_medals", "total_starts")
 FLOAT_FIELDS = ("combined_probability", "art_probability", "payout_rate")
 REQUIRED_FIELDS = ("source", "store", "machine", "unit_no", "business_date", "observed_at")
@@ -97,7 +99,5 @@ def collect_from_drop_folder(
 
 
 def is_estimated_source(source: str | None) -> bool:
-    """Identify explicitly estimated/demo sources that must not enter measured-data views."""
-    normalized = (source or "").strip().casefold().replace("_", "-")
-    markers = ("estimated", "estimate", "sample", "demo", "仮データ", "推定")
-    return any(marker in normalized for marker in markers)
+    """Return True unless the source is explicitly approved as measured."""
+    return not is_measured_source(source)

@@ -26,7 +26,7 @@ mcp = FastMCP(
 
 
 def _db() -> Database:
-    return Database(os.environ.get("AI_SLOT_LAB_DB", "data/ai_slot_lab.sqlite3"))
+    return Database(os.environ.get("AI_SLOT_LAB_DB", "data/ai_slot_lab.sqlite3"), read_only=True)
 
 
 def read_lab_catalog() -> dict[str, Any]:

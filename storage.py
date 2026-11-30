@@ -8,14 +8,9 @@ from pathlib import Path
 from typing import Any
 
 
-_EXCLUDE_ESTIMATED_SQL = """
-    lower(source) NOT LIKE '%estimated%'
-    AND lower(source) NOT LIKE '%estimate%'
-    AND lower(source) NOT LIKE '%sample%'
-    AND lower(source) NOT LIKE '%demo%'
-    AND source NOT LIKE '%仮データ%'
-    AND source NOT LIKE '%推定%'
-"""
+from source_policy import measured_source_sql
+
+_MEASURED_SOURCE_SQL = measured_source_sql()
 
 
 _FIELDS = (
@@ -31,13 +26,27 @@ class Database:
     data from websites; collection adapters must be separately authorized.
     """
 
-    def __init__(self, path: str | os.PathLike[str] | None = None):
+    def __init__(self, path: str | os.PathLike[str] | None = None, *, read_only: bool = False):
         raw_path = str(path or os.environ.get("AI_SLOT_LAB_DB", "data/ai_slot_lab.sqlite3"))
-        self.path = raw_path
-        if raw_path != ":memory:" and not raw_path.startswith("file:"):
-            Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
-        self._uri = raw_path.startswith("file:")
-        self._init_db()
+        self.read_only = read_only
+        if read_only:
+            if raw_path == ":memory:":
+                raise ValueError("Read-only mode requires an existing database file.")
+            if raw_path.startswith("file:"):
+                self.path = raw_path + ("&" if "?" in raw_path else "?") + "mode=ro"
+                self._uri = True
+            else:
+                resolved = Path(raw_path).expanduser().resolve()
+                if not resolved.is_file():
+                    raise FileNotFoundError(f"Read-only database does not exist: {resolved}")
+                self.path = resolved.as_uri() + "?mode=ro"
+                self._uri = True
+        else:
+            self.path = raw_path
+            if raw_path != ":memory:" and not raw_path.startswith("file:"):
+                Path(raw_path).parent.mkdir(parents=True, exist_ok=True)
+            self._uri = raw_path.startswith("file:")
+            self._init_db()
 
     def _connect(self) -> sqlite3.Connection:
         conn = sqlite3.connect(self.path, timeout=15, uri=self._uri)
@@ -163,19 +172,19 @@ class Database:
     def list_stores(self) -> list[str]:
         with self._connect() as conn:
             return [r[0] for r in conn.execute(
-                f"SELECT DISTINCT store FROM snapshots WHERE {_EXCLUDE_ESTIMATED_SQL} ORDER BY store"
+                f"SELECT DISTINCT store FROM snapshots WHERE {_MEASURED_SOURCE_SQL} ORDER BY store"
             )]
 
     def list_machines(self, store: str) -> list[str]:
         with self._connect() as conn:
             return [r[0] for r in conn.execute(
-                f"SELECT DISTINCT machine FROM snapshots WHERE store=? AND {_EXCLUDE_ESTIMATED_SQL} ORDER BY machine", (store,)
+                f"SELECT DISTINCT machine FROM snapshots WHERE store=? AND {_MEASURED_SOURCE_SQL} ORDER BY machine", (store,)
             )]
 
     def list_units(self, store: str, machine: str) -> list[int]:
         with self._connect() as conn:
             return [int(r[0]) for r in conn.execute(
-                f"SELECT DISTINCT unit_no FROM snapshots WHERE store=? AND machine=? AND {_EXCLUDE_ESTIMATED_SQL} ORDER BY unit_no",
+                f"SELECT DISTINCT unit_no FROM snapshots WHERE store=? AND machine=? AND {_MEASURED_SOURCE_SQL} ORDER BY unit_no",
                 (store, machine),
             )]
 
@@ -185,7 +194,7 @@ class Database:
                 SELECT s.* FROM snapshots s
                 JOIN (
                     SELECT unit_no, MAX(id) AS latest_id FROM snapshots
-                    WHERE store=? AND machine=? AND {_EXCLUDE_ESTIMATED_SQL} GROUP BY unit_no
+                    WHERE store=? AND machine=? AND {_MEASURED_SOURCE_SQL} GROUP BY unit_no
                 ) latest ON latest.latest_id=s.id
                 ORDER BY s.unit_no
             """, (store, machine)).fetchall()
@@ -197,7 +206,7 @@ class Database:
         with self._connect() as conn:
             rows = conn.execute(f"""
                 SELECT * FROM snapshots
-                WHERE store=? AND machine=? AND unit_no=? AND {_EXCLUDE_ESTIMATED_SQL}
+                WHERE store=? AND machine=? AND unit_no=? AND {_MEASURED_SOURCE_SQL}
                 ORDER BY id DESC LIMIT ?
             """, (store, machine, int(unit_no), max(1, int(limit)))).fetchall()
             return [dict(row) for row in rows]
@@ -208,7 +217,7 @@ class Database:
                 SELECT s.* FROM snapshots s
                 JOIN (
                     SELECT unit_no, business_date, MAX(id) AS latest_id
-                    FROM snapshots WHERE store=? AND machine=? AND {_EXCLUDE_ESTIMATED_SQL}
+                    FROM snapshots WHERE store=? AND machine=? AND {_MEASURED_SOURCE_SQL}
                     GROUP BY unit_no, business_date
                 ) latest ON latest.latest_id=s.id
                 ORDER BY s.business_date, s.unit_no
@@ -218,7 +227,7 @@ class Database:
     def quality_summary(self, store: str, machine: str) -> dict[str, Any]:
         with self._connect() as conn:
             rows = conn.execute(
-                f"SELECT * FROM snapshots WHERE store=? AND machine=? AND {_EXCLUDE_ESTIMATED_SQL}", (store, machine)
+                f"SELECT * FROM snapshots WHERE store=? AND machine=? AND {_MEASURED_SOURCE_SQL}", (store, machine)
             ).fetchall()
         total = len(rows)
         fields = {}

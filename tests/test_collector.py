@@ -34,7 +34,7 @@ class CollectorTests(unittest.TestCase):
 
     def valid_row(self, **changes):
         row = {
-            "source": "authorized-test-export",
+            "source": "manual-authorized-fixture",
             "store": "test-store",
             "machine": "L東京喰種",
             "unit_no": 501,

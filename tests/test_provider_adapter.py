@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from provider_adapter import is_estimated_source, read_csv_records
+from source_policy import is_measured_source, measured_source_sql, normalize_source
 
 
 class ProviderAdapterValidationTests(unittest.TestCase):
@@ -24,7 +25,15 @@ class ProviderAdapterValidationTests(unittest.TestCase):
         self.assertTrue(is_estimated_source("pekasen-public-estimated"))
         self.assertTrue(is_estimated_source("sample-data"))
         self.assertTrue(is_estimated_source("推定値"))
-        self.assertFalse(is_estimated_source("台DATAONLINE-authorized-export"))
+        self.assertTrue(is_estimated_source("台DATAONLINE-authorized-export"))
+        self.assertFalse(is_estimated_source("manual-authorized-fixture"))
+
+    def test_python_and_sql_source_normalization_are_aligned(self):
+        self.assertEqual(normalize_source(" Manual_Authorized-Fixture "), "manual-authorized-fixture")
+        self.assertTrue(is_measured_source(" Manual_Authorized-Fixture "))
+        sql = measured_source_sql()
+        self.assertIn("lower(trim(replace(source, '_', '-')))", sql)
+        self.assertNotIn("slo-navi-public-page", sql)
 
     def test_valid_timezone_aware_record_is_normalized(self):
         headers = [
