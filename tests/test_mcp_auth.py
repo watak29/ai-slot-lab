@@ -24,7 +24,7 @@ class MCPAuthenticationTests(unittest.IsolatedAsyncioTestCase):
         self.app = create_app()
         self.client = httpx.AsyncClient(
             transport=httpx.ASGITransport(app=self.app),
-            base_url="http://testserver",
+            base_url="http://localhost:8000",
         )
 
     async def asyncTearDown(self):
@@ -78,7 +78,11 @@ class MCPAuthenticationTests(unittest.IsolatedAsyncioTestCase):
                 "/mcp", json=initialize_request, headers=headers
             )
 
-        self.assertNotEqual(response.status_code, 401, response.text)
+        self.assertEqual(response.status_code, 200, response.text)
+        result = response.json()["result"]
+        self.assertEqual(result["protocolVersion"], "2025-03-26")
+        self.assertEqual(result["serverInfo"]["name"], "AI SLOT LAB")
+        self.assertTrue(response.headers.get("mcp-session-id"))
 
     def test_missing_or_short_token_prevents_startup(self):
         for token in ("", "a" * 31):
