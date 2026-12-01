@@ -2,9 +2,9 @@ name: Python tests
 
 on:
   push:
-    branches: ["main", "work/**"]
+    branches: ["main", "work/**", "fix/**", "feat/**"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "fix/muse-review-security-gates"]
 
 jobs:
   unittest:
@@ -20,5 +20,9 @@ jobs:
           python -m pip install -r requirements.txt -r requirements-mcp.txt
       - name: Compile Streamlit app
         run: python -m py_compile app.py
+      - name: Validate Fly deployment files
+        run: |
+          bash -n start.sh
+          python -c "import tomllib; tomllib.load(open('fly.toml', 'rb'))"
       - name: Run unit tests
         run: python -m unittest discover -s tests -v
